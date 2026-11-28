@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Upfall Isles — a gravity-flipping voxel sandbox</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: #eaf7ff;
+        --muted: #9fb9cc;
+        --panel: rgba(9, 20, 34, 0.62);
+        --edge: rgba(150, 220, 255, 0.2);
+        --accent: #7de3ff;
+        --accent-soft: rgba(70, 200, 240, 0.16);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background:
+          radial-gradient(120% 90% at 50% 0%, #173654 0%, #0a1727 46%, #04080f 100%);
+        color: var(--ink);
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      #scene {
+        position: fixed;
+        inset: 0;
+      }
+
+      #scene canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+
+      /* ---------- HUD ---------- */
+
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.25s ease;
+      }
+
+      #hud.visible {
+        opacity: 1;
+      }
+
+      #crosshair {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 18px;
+        height: 18px;
+        transform: translate(-50%, -50%);
+        opacity: 0;
+        transition: opacity 0.2s ease;
+      }
+
+      #crosshair.visible {
+        opacity: 0.9;
+      }
+
+      #crosshair::before,
+      #crosshair::after {
+        content: '';
+        position: absolute;
+        background: #f2feff;
+        box-shadow: 0 0 4px rgba(3, 10, 18, 0.9);
+        border-radius: 1px;
+      }
+
+      #crosshair::before {
+        left: 50%;
+        top: 0;
+        width: 2px;
+        height: 100%;
+        transform: translateX(-50%);
+      }
+
+      #crosshair::after {
+        top: 50%;
+        left: 0;
+        height: 2px;
+        width: 100%;
+        transform: translateY(-50%);
+      }
+
+      #stats {
+        position: absolute;
+        top: 18px;
+        left: 18px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 10px 15px;
+        border-radius: 12px;
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        backdrop-filter: blur(7px);
+        font-variant-numeric: tabular-nums;
+      }
+
+      #crystal-count {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-weight: 650;
+        font-size: 15px;
+        letter-spacing: 0.015em;
+      }
+
+      #crystal-count::before {
+        content: '';
+        width: 11px;
+        height: 11px;
+        border-radius: 2px;
+        transform: rotate(45deg);
+        background: linear-gradient(140deg, #e6feff 10%, #47c9f1 70%);
+        box-shadow: 0 0 10px rgba(111, 230, 255, 0.85);
+      }
+
+      #timer {
+        font-size: 14px;
+        color: var(--muted);
+        padding-left: 14px;
+        border-left: 1px solid var(--edge);
+      }
+
+      #hint {
+        position: absolute;
+        left: 18px;
+        bottom: 18px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        color: var(--muted);
+        font-size: 12.5px;
+        letter-spacing: 0.01em;
+      }
+
+      #hint kbd {
+        color: var(--ink);
+      }
+
+      #hotbar {
+        position: absolute;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 7px;
+        padding: 8px;
+        border-radius: 14px;
+        background: var(--panel);
+        border: 1px solid var(--edge);
+        backdrop-filter: blur(7px);
+      }
+
+      .slot {
+        position: relative;
+        width: 66px;
+        padding: 6px 6px 5px;
+        border-radius: 9px;
+        border: 1px solid transparent;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        opacity: 0.66;
+        transition: opacity 0.15s ease, transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+
+      .slot.selected {
+        opacity: 1;
+        border-color: rgba(140, 235, 255, 0.6);
+        background: var(--accent-soft);
+        transform: translateY(-3px);
+      }
+
+      .slot .swatch {
+        width: 100%;
+        height: 24px;
+        border-radius: 5px;
+        border: 1px solid rgba(0, 0, 0, 0.4);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      }
+
+      .slot .name {
+        font-size: 10.5px;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: #d3e9f7;
+      }
+
+      .slot .key {
+        position: absolute;
+        top: 3px;
+        right: 5px;
+        font-size: 10px;
+        color: rgba(190, 226, 244, 0.7);
+      }
+
+      /* ---------- overlays ---------- */
+
+      .overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: radial-gradient(85% 65% at 50% 42%, rgba(10, 26, 44, 0.2), rgba(3, 8, 15, 0.84));
+        backdrop-filter: blur(3px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s ease;
+      }
+
+      .overlay.visible {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      /* The title sits left so the isles stay visible on the right. */
+      #title {
+        align-items: center;
+        justify-content: flex-start;
+        padding-left: clamp(18px, 6vw, 88px);
+        backdrop-filter: none;
+        background: linear-gradient(
+          100deg,
+          rgba(3, 9, 16, 0.86) 0%,
+          rgba(4, 12, 21, 0.58) 38%,
+          rgba(5, 14, 24, 0.04) 72%
+        );
+      }
+
+      #title .card {
+        text-align: left;
+        width: min(500px, 90vw);
+      }
+
+      #title .tagline {
+        margin-left: 0;
+      }
+
+      .card {
+        width: min(580px, 92vw);
+        padding: 36px 38px 30px;
+        border-radius: 20px;
+        background: linear-gradient(180deg, rgba(14, 32, 53, 0.92), rgba(6, 14, 24, 0.95));
+        border: 1px solid var(--edge);
+        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+        text-align: center;
+      }
+
+      h1 {
+        margin: 0 0 8px;
+        font-size: clamp(36px, 7vw, 58px);
+        line-height: 1;
+        letter-spacing: 0.14em;
+        text-indent: 0.14em;
+        background: linear-gradient(180deg, #f4feff 0%, #9be9ff 55%, #4bbfe6 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      h2 {
+        margin: 0 0 10px;
+        font-size: clamp(24px, 4.2vw, 34px);
+        letter-spacing: 0.03em;
+        color: #eafdff;
+      }
+
+      .tagline {
+        margin: 0 auto 22px;
+        max-width: 44ch;
+        color: #b6d2e5;
+        font-size: 14.5px;
+        line-height: 1.55;
+      }
+
+      .tagline b {
+        color: var(--accent);
+      }
+
+      .controls {
+        list-style: none;
+        margin: 0 auto 26px;
+        padding: 16px 18px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px 20px;
+        text-align: left;
+        font-size: 13px;
+        color: #b8d2e4;
+        background: rgba(8, 18, 30, 0.55);
+        border: 1px solid rgba(140, 210, 245, 0.12);
+        border-radius: 12px;
+      }
+
+      kbd {
+        display: inline-block;
+        min-width: 22px;
+        margin-right: 5px;
+        padding: 1px 6px;
+        border-radius: 5px;
+        background: rgba(140, 220, 255, 0.12);
+        border: 1px solid rgba(150, 225, 255, 0.28);
+        border-bottom-width: 2px;
+        font-family: inherit;
+        font-size: 11.5px;
+        font-weight: 650;
+        color: #e8fbff;
+        text-align: center;
+      }
+
+      .cta {
+        appearance: none;
+        cursor: pointer;
+        padding: 13px 34px;
+        font: inherit;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: #03212e;
+        background: linear-gradient(180deg, #b8f6ff, #46c8ec 55%, #2aa2cc);
+        border: 1px solid rgba(210, 252, 255, 0.85);
+        border-radius: 12px;
+        box-shadow: 0 10px 26px rgba(56, 190, 230, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+        transition: transform 0.12s ease, box-shadow 0.12s ease;
+      }
+
+      .cta:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 14px 32px rgba(56, 190, 230, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      }
+
+      .cta:active {
+        transform: translateY(1px);
+      }
+
+      .seed {
+        margin: 18px 0 0;
+        font-size: 11.5px;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: rgba(160, 196, 216, 0.6);
+      }
+
+      .win-time {
+        margin: 4px 0 26px;
+        font-size: 15px;
+        color: #b6d2e5;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .win-time b {
+        color: #effeff;
+        font-size: 22px;
+        letter-spacing: 0.04em;
+      }
+
+      #win {
+        backdrop-filter: blur(1.5px);
+        background: radial-gradient(85% 65% at 50% 42%, rgba(10, 26, 44, 0.12), rgba(3, 8, 15, 0.62));
+      }
+
+      #pause .card {
+        width: min(380px, 88vw);
+        padding: 28px 30px 26px;
+      }
+
+      #pause p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scene"></div>
+
+    <div id="hud">
+      <div id="crosshair"></div>
+      <div id="stats">
+        <div id="crystal-count">Crystals 0/6</div>
+        <div id="timer">0:00</div>
+      </div>
+      <div id="hint"><kbd>G</kbd> flip gravity &nbsp; · &nbsp; <kbd>Esc</kbd> pause &nbsp; · &nbsp; <kbd>1-6</kbd> pick a block</div>
+      <div id="hotbar"></div>
+    </div>
+
+    <div class="overlay" id="title">
+      <div class="card">
+        <h1>UPFALL ISLES</h1>
+        <p class="tagline">
+          Six sky crystals are buried across two floating isles — press <b>G</b> to fall up,
+          stand under the upside-down isle, and dig the other three out of its rock.
+        </p>
+        <ul class="controls">
+          <li><kbd>WASD</kbd>move</li>
+          <li><kbd>Mouse</kbd>look</li>
+          <li><kbd>Space</kbd>jump</li>
+          <li><kbd>G</kbd>flip gravity</li>
+          <li><kbd>LMB</kbd>mine</li>
+          <li><kbd>RMB</kbd>place block</li>
+          <li><kbd>1-6</kbd>choose block</li>
+          <li><kbd>R</kbd>restart run</li>
+        </ul>
+        <button class="cta" id="play-button" type="button">Click to Play</button>
+        <p class="seed">seed <span id="seed-label">7</span></p>
+      </div>
+    </div>
+
+    <div class="overlay" id="pause">
+      <div class="card">
+        <h2>Paused</h2>
+        <p>Click anywhere to fall back in.</p>
+      </div>
+    </div>
+
+    <div class="overlay" id="win">
+      <div class="card">
+        <h2>The isles are whole again</h2>
+        <p class="win-time">Time <b id="win-time">0:00</b></p>
+        <button class="cta" id="play-again" type="button">Play Again</button>
+      </div>
+    </div>
+
+    <script src="vendor/three.min.js"></script>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
